@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>數線跳跳大冒險</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap');
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f0f9ff;
+            touch-action: manipulation;
+        }
+        .game-container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        /* Custom animations */
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        .animate-bounce-custom {
+            animation: bounce 1s infinite;
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+        }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <!-- Game Wrapper -->
+    <div class="game-container bg-white shadow-2xl rounded-3xl overflow-hidden w-full border-4 border-blue-200 relative">
+        
+        <!-- Header / Progress -->
+        <div class="bg-blue-600 text-white p-4 flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <span class="text-2xl">📏</span>
+                <h1 class="font-bold text-xl md:text-2xl">數線大冒險</h1>
+            </div>
+            <div class="flex gap-4 text-sm md:text-base font-bold">
+                <div id="level-display" class="bg-blue-800 px-3 py-1 rounded-full">關卡: 1/10</div>
+                <div id="score-display" class="bg-green-600 px-3 py-1 rounded-full">分數: 0</div>
+            </div>
+        </div>
+
+        <!-- Canvas Area (Visual Number Line) -->
+        <div class="relative bg-slate-50 h-64 w-full border-b border-gray-200 flex items-center justify-center overflow-hidden">
+            <canvas id="gameCanvas" class="w-full h-full"></canvas>
+            
+            <!-- Start Screen Overlay -->
+            <div id="start-screen" class="absolute inset-0 bg-white/90 z-20 flex flex-col items-center justify-center text-center p-6">
+                <h2 class="text-3xl md:text-4xl font-bold text-blue-800 mb-4 animate-bounce-custom">準備好挑戰了嗎？</h2>
+                <p class="text-gray-600 mb-6 text-lg">計算數線上兩點之間的距離。<br>運用絕對值的觀念：距離 = |A - B|</p>
+                <button onclick="startGame()" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-8 rounded-full text-xl transition transform hover:scale-105 shadow-lg">
+                    開始遊戲
+                </button>
+            </div>
+
+            <!-- End Screen Overlay -->
+            <div id="end-screen" class="hidden absolute inset-0 bg-white/95 z-20 flex flex-col items-center justify-center text-center p-6">
+                <div id="end-emoji" class="text-6xl mb-4">🏆</div>
+                <h2 id="end-title" class="text-3xl font-bold text-gray-800 mb-2">遊戲結束</h2>
+                <p id="end-message" class="text-xl text-gray-600 mb-6">你的總分是...</p>
+                <button onclick="resetGame()" class="bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-8 rounded-full text-xl transition shadow-lg">
+                    再玩一次
+                </button>
+            </div>
+        </div>
+
+        <!-- Interaction Area -->
+        <div class="p-6 md:p-8 bg-white">
+            <div id="question-area" class="text-center mb-6">
+                <h3 class="text-xl text-gray-500 mb-2" id="stage-label">第一階段：正數練習</h3>
+                <div class="text-2xl md:text-3xl font-bold text-gray-800">
+                    請問 <span class="text-blue-600" id="point-a">A(5)</span> 與 <span class="text-red-600" id="point-b">B(12)</span> 的距離是多少？
+                </div>
+            </div>
+
+            <div class="flex flex-col items-center gap-4">
+                <div class="relative w-full max-w-xs">
+                    <input type="number" id="user-input" 
+                        class="w-full text-center text-3xl p-3 border-2 border-gray-300 rounded-xl focus:border-blue-500 focus:outline-none transition"
+                        placeholder="輸入距離" min="0">
+                </div>
+                
+                <button onclick="checkAnswer()" id="submit-btn" 
+                    class="w-full max-w-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl text-xl shadow-md transition active:transform active:scale-95">
+                    送出答案
+                </button>
+            </div>
+
+            <!-- Feedback Area -->
+            <div id="feedback-area" class="mt-6 p-4 rounded-xl text-center hidden fade-in">
+                <h4 id="feedback-title" class="text-2xl font-bold mb-2"></h4>
+                <p id="feedback-detail" class="text-lg text-gray-700"></p>
+                <button onclick="nextLevel()" id="next-btn" class="mt-4 bg-gray-800 text-white px-6 py-2 rounded-lg hover:bg-black transition">
+                    下一關 ➔
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Audio Context Logic -->
+    <script>
+        // Game State
+        const state = {
+            level: 1,
+            score: 0,
+            maxLevels: 10,
+            pointA: 0,
+            pointB: 0,
+            currentAnswer: 0,
+            isGameActive: false,
+            waitingForNext: false
+        };
+
+        // DOM Elements
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const inputField = document.getElementById('user-input');
+        const submitBtn = document.getElementById('submit-btn');
+        const nextBtn = document.getElementById('next-btn');
+
+        // Sound Effects (Web Audio API)
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const audioCtx = new AudioContext();
+
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            if (type === 'correct') {
+                // High pitched ding
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+                oscillator.frequency.exponentialRampToValueAtTime(1046.5, audioCtx.currentTime + 0.1); // C6
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.5);
+            } else if (type === 'wrong') {
+                // Low pitched buzz
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(150, audioCtx.currentTime);
+                oscillator.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + 0.3);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.4);
+            } else if (type === 'win') {
+                // Victory melody
+                const now = audioCtx.currentTime;
+                [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.type = 'triangle';
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.2, now + i*0.1);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + i*0.1 + 0.4);
+                    osc.start(now + i*0.1);
+                    osc.stop(now + i*0.1 + 0.4);
+                });
+            }
+        }
+
+        // Logic
+        function startGame() {
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            state.level = 1;
+            state.score = 0;
+            state.isGameActive = true;
+            updateScoreUI();
+            generateLevel();
+            resizeCanvas();
+            // Focus input
+            setTimeout(() => inputField.focus(), 100);
+        }
+
+        function resetGame() {
+            startGame();
+        }
+
+        function generateLevel() {
+            state.waitingForNext = false;
+            document.getElementById('feedback-area').classList.add('hidden');
+            document.getElementById('submit-btn').classList.remove('hidden');
+            inputField.value = '';
+            inputField.disabled = false;
+            inputField.focus();
+
+            const lvl = state.level;
+            let min, max;
+            let labelText = "";
+
+            // Level Configuration
+            if (lvl >= 1 && lvl <= 3) {
+                // 1-3: Positive numbers (0 to 20)
+                min = 0;
+                max = 20;
+                labelText = "第一階段：正數練習 (0 ~ 20)";
+            } else if (lvl >= 4 && lvl <= 6) {
+                // 4-6: Negative numbers (0 to -20)
+                min = -20;
+                max = 0;
+                labelText = "第二階段：負數挑戰 (0 ~ -20)";
+            } else {
+                // 7-10: Mixed (-50 to 50)
+                min = -50;
+                max = 50;
+                labelText = "最終階段：正負混合大亂鬥 (-50 ~ 50)";
+            }
+
+            document.getElementById('stage-label').textContent = labelText;
+            document.getElementById('level-display').textContent = `關卡: ${state.level}/${state.maxLevels}`;
+
+            // Generate A and B
+            do {
+                state.pointA = Math.floor(Math.random() * (max - min + 1)) + min;
+                state.pointB = Math.floor(Math.random() * (max - min + 1)) + min;
+            } while (state.pointA === state.pointB); // Ensure points are different
+
+            // For mixed levels, ensure we actually mix signs sometimes or cover a wide range
+            if (lvl >= 7 && Math.random() > 0.3) {
+                // Force one positive one negative occasionally for better practice
+                 if(Math.random() > 0.5) {
+                     state.pointA = Math.abs(state.pointA); // +
+                     state.pointB = -Math.abs(state.pointB); // -
+                 }
+            }
+
+            // Update UI text
+            const textA = state.pointA < 0 ? `(${state.pointA})` : state.pointA;
+            const textB = state.pointB < 0 ? `(${state.pointB})` : state.pointB;
+            
+            document.getElementById('point-a').textContent = `A點 ${textA}`;
+            document.getElementById('point-b').textContent = `B點 ${textB}`;
+
+            drawScene();
+        }
+
+        function checkAnswer() {
+            if (state.waitingForNext) return;
+            
+            const userVal = parseFloat(inputField.value);
+            const correctDist = Math.abs(state.pointA - state.pointB);
+
+            if (isNaN(userVal)) {
+                inputField.classList.add('shake');
+                setTimeout(() => inputField.classList.remove('shake'), 500);
+                return;
+            }
+
+            state.waitingForNext = true;
+            inputField.disabled = true;
+            document.getElementById('submit-btn').classList.add('hidden');
+            const feedbackArea = document.getElementById('feedback-area');
+            const feedbackTitle = document.getElementById('feedback-title');
+            const feedbackDetail = document.getElementById('feedback-detail');
+
+            feedbackArea.classList.remove('hidden');
+            
+            if (userVal === correctDist) {
+                // Correct
+                playSound('correct');
+                state.score += 10;
+                feedbackArea.className = "mt-6 p-4 rounded-xl text-center fade-in bg-green-100 border border-green-300";
+                feedbackTitle.textContent = "答對了！🎉";
+                feedbackTitle.className = "text-2xl font-bold mb-2 text-green-700";
+            } else {
+                // Wrong
+                playSound('wrong');
+                feedbackArea.className = "mt-6 p-4 rounded-xl text-center fade-in bg-red-100 border border-red-300";
+                feedbackTitle.textContent = "答錯了 😅";
+                feedbackTitle.className = "text-2xl font-bold mb-2 text-red-700";
+            }
+
+            // Math explanation
+            // Logic to format negative numbers with parentheses
+            const fmtA = state.pointA < 0 ? `(${state.pointA})` : state.pointA;
+            const fmtB = state.pointB < 0 ? `(${state.pointB})` : state.pointB;
+            
+            feedbackDetail.innerHTML = `
+                兩點距離公式： <span class="font-mono">|A - B|</span><br>
+                <span class="font-mono text-xl mt-2 block">| ${fmtA} - ${fmtB} | = | ${state.pointA - state.pointB} | = <strong>${correctDist}</strong></span>
+            `;
+
+            updateScoreUI();
+            
+            // Focus next button
+            setTimeout(() => nextBtn.focus(), 100);
+        }
+
+        function nextLevel() {
+            if (state.level >= state.maxLevels) {
+                endGame();
+            } else {
+                state.level++;
+                generateLevel();
+            }
+        }
+
+        function endGame() {
+            state.isGameActive = false;
+            document.getElementById('end-screen').classList.remove('hidden');
+            playSound('win');
+            
+            const msg = document.getElementById('end-message');
+            const title = document.getElementById('end-title');
+            const emoji = document.getElementById('end-emoji');
+
+            msg.textContent = `你的總分是: ${state.score} / 100`;
+
+            if (state.score === 100) {
+                title.textContent = "數線大師！";
+                emoji.textContent = "👑";
+            } else if (state.score >= 80) {
+                title.textContent = "太厲害了！";
+                emoji.textContent = "🌟";
+            } else {
+                title.textContent = "再接再厲！";
+                emoji.textContent = "💪";
+            }
+        }
+
+        function updateScoreUI() {
+            document.getElementById('score-display').textContent = `分數: ${state.score}`;
+        }
+
+        // Canvas Drawing Logic
+        function drawScene() {
+            if (!canvas.getContext) return;
+            
+            // Set resolution
+            const dpr = window.devicePixelRatio || 1;
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.scale(dpr, dpr);
+            
+            const w = rect.width;
+            const h = rect.height;
+
+            // Clear
+            ctx.clearRect(0, 0, w, h);
+
+            // Determine visible range for the camera based on A and B
+            // Add some padding (margin)
+            const margin = Math.abs(state.pointA - state.pointB) * 0.5 + 5; 
+            let minVal = Math.min(state.pointA, state.pointB) - margin;
+            let maxVal = Math.max(state.pointA, state.pointB) + margin;
+
+            // Normalize range if it's too small (for better visuals)
+            if (maxVal - minVal < 10) {
+                const center = (state.pointA + state.pointB) / 2;
+                minVal = center - 6;
+                maxVal = center + 6;
+            }
+
+            // Coordinate mapping function
+            const mapX = (val) => {
+                return ((val - minVal) / (maxVal - minVal)) * (w - 60) + 30; // 30px padding on sides
+            };
+
+            const centerY = h / 2 + 20;
+
+            // Draw Main Line
+            ctx.beginPath();
+            ctx.moveTo(10, centerY);
+            ctx.lineTo(w - 10, centerY);
+            ctx.strokeStyle = '#334155'; // Slate-700
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Draw Arrows
+            ctx.beginPath();
+            ctx.moveTo(w - 10, centerY);
+            ctx.lineTo(w - 20, centerY - 5);
+            ctx.lineTo(w - 20, centerY + 5);
+            ctx.fill();
+
+            // Draw Ticks (Adaptive Logic)
+            // Decide step size based on range
+            const range = maxVal - minVal;
+            let step = 1;
+            if (range > 20) step = 5;
+            if (range > 50) step = 10;
+            
+            // Snap starting tick to step
+            const startTick = Math.ceil(minVal / step) * step;
+
+            ctx.textAlign = 'center';
+            ctx.font = '14px Noto Sans TC';
+            ctx.fillStyle = '#64748b';
+
+            for (let i = startTick; i <= maxVal; i += step) {
+                const x = mapX(i);
+                if (x < 0 || x > w) continue;
+
+                ctx.beginPath();
+                ctx.moveTo(x, centerY - 5);
+                ctx.lineTo(x, centerY + 5);
+                ctx.strokeStyle = '#94a3b8';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Draw numbers for ticks (skip if it's A or B to avoid clutter, handled later)
+                if (i !== state.pointA && i !== state.pointB) {
+                    ctx.fillText(i, x, centerY + 25);
+                }
+            }
+
+            // Function to draw a point
+            function drawPoint(val, label, color) {
+                const x = mapX(val);
+                
+                // Dot
+                ctx.beginPath();
+                ctx.arc(x, centerY, 6, 0, Math.PI * 2);
+                ctx.fillStyle = color;
+                ctx.fill();
+                
+                // Label above
+                ctx.fillStyle = color;
+                ctx.font = 'bold 16px Noto Sans TC';
+                ctx.fillText(label, x, centerY - 20); // "A" or "B"
+                
+                // Value below (bold)
+                ctx.font = 'bold 18px Noto Sans TC';
+                ctx.fillStyle = '#1e293b';
+                ctx.fillText(val, x, centerY + 30);
+            }
+
+            // Draw A and B
+            drawPoint(state.pointA, "A", "#2563eb"); // Blue
+            drawPoint(state.pointB, "B", "#dc2626"); // Red
+
+            // Draw distance arc (question mark)
+            const x1 = mapX(state.pointA);
+            const x2 = mapX(state.pointB);
+            const midX = (x1 + x2) / 2;
+            const arcHeight = Math.min(50, Math.abs(x1 - x2) / 2);
+
+            ctx.beginPath();
+            ctx.moveTo(x1, centerY);
+            // Quadratic Bezier curve for the arc
+            ctx.quadraticCurveTo(midX, centerY - arcHeight * 2, x2, centerY);
+            ctx.strokeStyle = '#8b5cf6'; // Purple
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Draw ? mark in middle of arc
+            ctx.fillStyle = '#8b5cf6';
+            ctx.font = 'bold 20px Noto Sans TC';
+            ctx.fillText("?", midX, centerY - arcHeight + 10);
+        }
+
+        function resizeCanvas() {
+            drawScene();
+        }
+
+        // Initialize
+        window.addEventListener('resize', resizeCanvas);
+        
+        // Input enter key support
+        inputField.addEventListener("keypress", function(event) {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                checkAnswer();
+            }
+        });
+        
+        // Initial Draw (Background)
+        resizeCanvas();
+
+    </script>
+</body>
+</html>
